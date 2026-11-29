@@ -34,3 +34,6 @@ tests/VERIFY.md
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Claude Code per-user settings (local permissions and paths)
+.claude/settings.local.json

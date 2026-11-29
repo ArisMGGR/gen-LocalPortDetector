@@ -95,6 +95,10 @@ def load_config(path: str, required: bool = True) -> Config:
         if required:
             raise ConfigError(f"config file not found: {path}")
         return Config()
+    except IsADirectoryError:
+        raise ConfigError(f"{path} is a directory, not a config file")
+    except UnicodeDecodeError as exc:
+        raise ConfigError(f"{path}: not valid UTF-8 text ({exc})") from exc
     except configparser.Error as exc:
         raise ConfigError(f"{path}: {exc}") from exc
 

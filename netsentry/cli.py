@@ -37,7 +37,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"netsentry: {exc}", file=sys.stderr)
         if not setup:
             return 78
-        print("netsentry: setup will start from the default settings", file=sys.stderr)
+        if not isinstance(exc.__context__, (OSError, UnicodeDecodeError)):  # unreadable: Wizard.run refuses it
+            print("netsentry: setup will start from the default settings", file=sys.stderr)
         cfg = Config()
     setup_logging(cfg.general.log_level)
     try:

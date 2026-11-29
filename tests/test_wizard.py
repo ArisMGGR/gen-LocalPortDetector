@@ -150,6 +150,19 @@ class WizardTest(unittest.TestCase):
         with open(self.path, encoding="utf-8") as fh:
             self.assertEqual(fh.read(), before)
 
+    def test_unreadable_config_stops_before_any_question(self):
+        os.unlink(self.path)
+        os.mkdir(self.path)                                  # a directory where the config should be
+        latin1 = os.path.join(self.dir, "latin1.conf")
+        with open(latin1, "wb") as fh:
+            fh.write(b"[email]\npassword = caf\xe9\n")        # not valid UTF-8
+        for path in (self.path, latin1):
+            prompts = []
+            w = Wizard(path, wizard.Config(), input_fn=prompts.append, out=io.StringIO())
+            with self.assertRaisesRegex(RuntimeError, "cannot read", msg=path):
+                w.run()
+            self.assertEqual(prompts, [], path)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -186,6 +186,13 @@ class Wizard:
         target = self.path if os.path.exists(self.path) else os.path.dirname(os.path.abspath(self.path))
         if not os.access(target, os.W_OK):
             raise RuntimeError(f"cannot write {self.path}; run setup with sudo")
+        if os.path.exists(self.path):
+            # step_save edits the existing text, so find out now, not after every question, if it can't be read.
+            try:
+                with open(self.path, encoding="utf-8") as fh:
+                    fh.read()
+            except (OSError, UnicodeDecodeError) as exc:
+                raise RuntimeError(f"cannot read {self.path}; fix or remove it, then run setup again: {exc}") from exc
         self.say("netsentry setup. Press Enter to accept the [default] answer, Ctrl+C to quit without saving.")
         self.say()
         self.step_network()
