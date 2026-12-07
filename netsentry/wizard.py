@@ -184,6 +184,9 @@ class Wizard:
 
     def run(self) -> int:
         target = self.path if os.path.exists(self.path) else os.path.dirname(os.path.abspath(self.path))
+        if not os.path.isdir(os.path.dirname(os.path.abspath(self.path))):
+            raise RuntimeError(f"cannot write {self.path}: the folder {os.path.dirname(os.path.abspath(self.path))} "
+                               "does not exist; run install.sh first or pick another path with -c")
         if not os.access(target, os.W_OK):
             raise RuntimeError(f"cannot write {self.path}; run setup with sudo")
         if os.path.exists(self.path):
