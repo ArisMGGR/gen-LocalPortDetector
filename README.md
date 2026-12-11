@@ -28,7 +28,33 @@ have **approved** it.
 | `online` / `offline` / `ip_change` | info | Normal comings and goings, logged but not pushed by default |
 
 Events from one scan go out as a single notification. Every event also goes to the journal,
-to the database (`netsentry events`) and to `/var/log/netsentry/events.jsonl`.
+to the database (`netsentry events`), to `/var/log/netsentry/events.jsonl` and to the daily log.
+
+### Daily logs
+
+The `logs/` folder inside the project (the folder you ran `install.sh` from) gets one readable file
+per day, named like `2026-11-04.log`. You can read them without sudo. Everything
+the service logs lands there as it happens: events, scan errors, failed notifications, start and
+stop. On top of that:
+
+- `Unapproved device online: ...` is added every 30 minutes for each unapproved device still on the
+  network, until you approve it or it leaves
+- `No logs` is added when nothing at all was written for 30 minutes, so a quiet file still shows
+  the service is alive
+
+```
+2026-11-04 14:30:02 [INFO] No logs
+2026-11-04 14:41:17 [WARNING] new_device: New device joined the network: 00:de:ad:be:ef:01 at 192.168.1.50
+2026-11-04 15:00:03 [WARNING] Unapproved device online: 00:de:ad:be:ef:01 at 192.168.1.50
+```
+
+No new lines at all means the service isn't running. Dates and times are the server's local time.
+`[storage] keep_events_days` also controls how long these files are kept.
+
+The service keeps writing there only while the project folder stays where it is. If you move it,
+run `sudo ./install.sh` again from the new location. The installer sets `daily_log_dir` in the
+config and adds `/etc/systemd/system/netsentry.service.d/logs.conf`, which allows the service
+into that one folder and hides the rest of `/home` from it.
 
 ## Requirements
 
@@ -40,22 +66,38 @@ to the database (`netsentry events`) and to `/var/log/netsentry/events.jsonl`.
 ## Install
 
 ```bash
-sudo ./install.sh
+sudo ./setup.sh
 ```
 
-This creates a `netsentry` system user, installs the program to `/opt/netsentry`, the command to
-`/usr/local/bin/netsentry`, the config to `/etc/netsentry/netsentry.conf` and the unit to
-`/etc/systemd/system/netsentry.service`. Running it again upgrades in place and keeps your config.
+This installs netsentry and then asks a few questions:
 
-Then:
+1. **Network**: confirms the detected interface and subnet, or lets you pick another.
+2. **Notifications**: sets up ntfy (it suggests a random topic and tells you what to subscribe to
+   in the app), a Slack/Discord/generic webhook, or email, and sends a test alert through each.
+3. **Alerts**: whether to be told about devices coming and going, and whether to trust what is on
+   the network right now.
+4. Shows a summary, saves `/etc/netsentry/netsentry.conf`, optionally previews a scan, and enables and
+   starts the service.
 
-1. **Set up notifications** in `/etc/netsentry/netsentry.conf`. The quickest is ntfy: install the
-   ntfy app on your phone, subscribe to a long random topic, and set
-   `url = https://ntfy.sh/<that-topic>` under `[ntfy]`.
-2. `sudo netsentry test-notify`: check that the alert reaches you.
-3. `sudo netsentry scan`: optional, shows what is on the network right now.
-4. `sudo systemctl enable --now netsentry`
-5. `journalctl -u netsentry -f`
+Run `sudo netsentry setup` at any time to change these answers; it edits the config in place and
+keeps its comments.
+
+The install step creates a `netsentry` system user, installs the program to `/opt/netsentry`, the
+command to `/usr/local/bin/netsentry`, the config to `/etc/netsentry/netsentry.conf` and the unit to
+`/etc/systemd/system/netsentry.service`. Running it again upgrades in place and keeps your config,
+except that `[storage] daily_log_dir` is set back to the project's `logs/` folder.
+
+<details>
+<summary>Manual setup instead</summary>
+
+```bash
+sudo ./install.sh                                  # install only, no questions
+sudo nano /etc/netsentry/netsentry.conf            # set up [ntfy], [webhook] or [email]
+sudo netsentry test-notify                         # check that the alert reaches you
+sudo systemctl enable --now netsentry
+```
+
+</details>
 
 On the first scan everything currently on the network is recorded as trusted and you get one
 "Monitoring started" summary. **Go through that list once** (`sudo netsentry list`) and name the
@@ -73,6 +115,7 @@ sudo netsentry approve --all        # trust everything currently unapproved
 sudo netsentry revoke aa:bb:cc:dd:ee:ff
 sudo netsentry forget aa:bb:cc:dd:ee:ff   # it will alert as new if seen again
 sudo netsentry events -n 100
+sudo netsentry setup                # change network, notification or alert settings
 systemctl status netsentry          # shows "N devices online" from the last scan
 ```
 
@@ -88,6 +131,8 @@ are most likely to change:
 - `[scan] interface` / `subnet`: which network to watch (default: the default-route interface
   and its subnet).
 - `[scan] interval`: seconds between scans.
+- `[storage] daily_log_dir` / `daily_log_check`: the daily log folder (empty disables it) and the
+  seconds between its checks.
 - `[general] min_severity`: set it to `info` to also be told about devices coming and going.
 - `[detection] offline_after`: phones sleep and stop answering; raise this if you get flapping.
 
@@ -99,9 +144,9 @@ netsentry is an early-warning tripwire, not a full intrusion detection system. K
 
 - **Only the local segment.** ARP doesn't cross routers. Devices on other VLANs, a separate
   guest network or behind another router are invisible unless you run an instance there too.
-- **MAC spoofing.** An intruder who copies the MAC of an approved device while that device is
-  offline looks like the approved device. If both are online at once you get an `ip_conflict`
-  when they share an IP. Otherwise it shows up only as an `ip_change`.
+- **MAC spoofing.** An intruder who copies the MAC of an approved device looks like the approved
+  device. If it uses a different IP, it shows up only as an `ip_change`; if it also copies the IP,
+  nothing is detected (an `ip_conflict` needs two different MACs on one IP).
 - **Randomized MACs.** Modern phones use a random MAC per Wi-Fi network (and some rotate it
   periodically), so the same phone can show up as "new" again. Alerts point out randomized MACs.
   You can turn the feature off per network on your own devices.
@@ -119,6 +164,8 @@ sudo ./uninstall.sh            # keeps config, database and logs
 sudo ./uninstall.sh --purge    # removes everything, including the netsentry user
 ```
 
+The project's `logs/` folder is never removed by the uninstaller; delete it yourself if you want.
+
 ## Development
 
 ```bash
@@ -127,8 +174,8 @@ sudo python3 -m netsentry scan                        # from the repo, no instal
 sudo python3 -m netsentry -c dev.conf run             # foreground daemon with your own config
 ```
 
-`dev.conf` (and any other `*.conf` in the repo root) is git-ignored, so real tokens and passwords
-stay out of commits.
+`dev.conf` (and any other `*.conf` outside `packaging/netsentry.conf`) is git-ignored, so real tokens
+and passwords stay out of commits.
 
 ## License
 
